@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="theme-color" content="#0a0a0f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>ScanX — Detector de Malware</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --panel: #0f0f1a;
+    --border: #1a1a2e;
+    --accent: #00ff9d;
+    --warn: #ffaa00;
+    --text: #c8d0e0;
+    --muted: #4a5060;
+    --safe: #00ff9d;
+    --danger: #ff3366;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Rajdhani',sans-serif; min-height:100vh; overflow-x:hidden; }
+  body::before {
+    content:''; position:fixed; inset:0;
+    background-image: linear-gradient(rgba(0,255,157,.025) 1px,transparent 1px), linear-gradient(90deg,rgba(0,255,157,.025) 1px,transparent 1px);
+    background-size:40px 40px; pointer-events:none; z-index:0;
+  }
+
+  /* TABS */
+  .tab-bar { position:sticky; top:0; z-index:50; display:flex; background:var(--panel); border-bottom:1px solid var(--border); }
+  .tab-btn { flex:1; padding:14px 8px; background:none; border:none; color:var(--muted); font-family:'Rajdhani',sans-serif; font-size:13px; font-weight:700; letter-spacing:2px; text-transform:uppercase; cursor:pointer; border-bottom:2px solid transparent; transition:all .2s; }
+  .tab-btn.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .tab-count { display:inline-block; background:var(--border); color:var(--muted); font-size:10px; padding:1px 5px; margin-left:4px; font-family:'Share Tech Mono',monospace; }
+  .tab-btn.active .tab-count { background:rgba(0,255,157,.15); color:var(--accent); }
+  .tab-view { display:none; }
+  .tab-view.active { display:block; }
+
+  .container { max-width:480px; margin:0 auto; padding:20px 16px; position:relative; z-index:1; }
+
+  /* HEADER */
+  header { display:flex; align-items:center; gap:12px; margin-bottom:24px; padding-bottom:16px; border-bottom:1px solid var(--border); }
+  .logo { width:40px; height:40px; border:2px solid var(--accent); display:flex; align-items:center; justify-content:center; font-family:'Share Tech Mono',monospace; font-size:18px; color:var(--accent); animation:pulse-border 2s ease-in-out infinite; }
+  @keyframes pulse-border { 0%,100%{box-shadow:0 0 10px rgba(0,255,157,.3)} 50%{box-shadow:0 0 22px rgba(0,255,157,.6)} }
+  .header-text h1 { font-size:22px; font-weight:700; letter-spacing:4px; color:#fff; text-transform:uppercase; }
+  .header-text span { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--accent); letter-spacing:2px; }
+
+  /* API */
+  .api-section { background:var(--panel); border:1px solid var(--border); padding:14px; margin-bottom:18px; position:relative; }
+  .api-section::before { content:'API CONFIG'; position:absolute; top:-8px; left:12px; background:var(--panel); padding:0 8px; font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); letter-spacing:2px; }
+  .api-row { display:flex; gap:8px; align-items:center; }
+  .api-input { flex:1; background:var(--bg); border:1px solid var(--border); color:var(--text); padding:10px 12px; font-family:'Share Tech Mono',monospace; font-size:12px; outline:none; transition:border-color .2s; }
+  .api-input:focus { border-color:var(--accent); }
+  .api-input::placeholder { color:var(--muted); }
+  .btn-sm { background:transparent; border:1px solid var(--accent); color:var(--accent); padding:10px 14px; font-family:'Rajdhani',sans-serif; font-size:12px; font-weight:700; letter-spacing:2px; cursor:pointer; text-transform:uppercase; transition:all .2s; white-space:nowrap; }
+  .btn-sm:hover,.btn-sm:active { background:var(--accent); color:var(--bg); }
+  .api-status { margin-top:8px; font-family:'Share Tech Mono',monospace; font-size:11px; }
+  .api-status.ok { color:var(--safe); } .api-status.err { color:var(--danger); }
+
+  /* DROP ZONE */
+  .drop-zone { border:2px dashed var(--border); padding:34px 16px; text-align:center; cursor:pointer; transition:all .3s; margin-bottom:16px; background:var(--panel); }
+  .drop-zone.active { border-color:var(--accent); background:rgba(0,255,157,.04); }
+  .drop-zone input { display:none; }
+  .drop-icon { font-size:42px; margin-bottom:10px; display:block; opacity:.6; }
+  .drop-title { font-size:16px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:#fff; margin-bottom:4px; }
+  .drop-sub { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--muted); letter-spacing:1px; }
+  .file-types { display:flex; gap:6px; justify-content:center; flex-wrap:wrap; margin-top:12px; }
+  .tag { background:var(--bg); border:1px solid var(--border); padding:2px 7px; font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); }
+
+  /* QUEUE */
+  .queue { display:flex; flex-direction:column; gap:8px; margin-bottom:16px; }
+  .queue-item { background:var(--panel); border:1px solid var(--border); padding:10px 12px; display:flex; align-items:center; gap:10px; animation:slide-in .2s ease; }
+  @keyframes slide-in { from{opacity:0;transform:translateX(-10px)} to{opacity:1;transform:translateX(0)} }
+  .queue-icon { font-size:22px; flex-shrink:0; }
+  .queue-info { flex:1; min-width:0; }
+  .queue-name { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#fff; }
+  .queue-meta { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); margin-top:2px; }
+  .queue-remove { background:none; border:none; color:var(--muted); cursor:pointer; font-size:15px; padding:4px; }
+  .queue-remove:hover { color:var(--danger); }
+
+  /* SCAN BTN */
+  .btn-scan { width:100%; background:transparent; border:2px solid var(--accent); color:var(--accent); padding:15px; font-family:'Rajdhani',sans-serif; font-size:15px; font-weight:700; letter-spacing:4px; text-transform:uppercase; cursor:pointer; position:relative; overflow:hidden; transition:all .3s; margin-bottom:20px; }
+  .btn-scan:disabled { border-color:var(--muted); color:var(--muted); cursor:not-allowed; }
+  .btn-scan:not(:disabled):hover,.btn-scan:not(:disabled):active { background:var(--accent); color:var(--bg); box-shadow:0 0 28px rgba(0,255,157,.4); }
+  .scan-progress { position:absolute; bottom:0; left:0; height:2px; background:var(--accent); transition:width .3s; }
+
+  /* RESULT CARDS */
+  .results { display:flex; flex-direction:column; gap:10px; }
+  .result-card { background:var(--panel); border:1px solid var(--border); overflow:hidden; animation:slide-in .3s ease; }
+  .result-header { padding:10px 12px; display:flex; align-items:center; gap:8px; border-bottom:1px solid var(--border); }
+  .result-status-badge { padding:2px 9px; font-family:'Share Tech Mono',monospace; font-size:10px; font-weight:600; letter-spacing:2px; flex-shrink:0; }
+  .badge-safe    { background:rgba(0,255,157,.1);   color:var(--safe);   border:1px solid var(--safe); }
+  .badge-danger  { background:rgba(255,51,102,.1);  color:var(--danger); border:1px solid var(--danger); }
+  .badge-warn    { background:rgba(255,170,0,.1);   color:var(--warn);   border:1px solid var(--warn); }
+  .badge-scanning{ background:rgba(0,157,255,.1);   color:#00aaff;       border:1px solid #00aaff; }
+  .badge-local   { background:rgba(180,180,255,.1); color:#aabbff;       border:1px solid #aabbff; }
+  .result-filename { flex:1; font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#fff; }
+  .result-body { padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .result-row { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; font-size:13px; }
+  .result-label { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); letter-spacing:1px; flex-shrink:0; padding-top:2px; }
+  .result-value { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--text); word-break:break-all; text-align:right; }
+  .detection-bar { display:flex; align-items:center; gap:8px; margin-top:4px; }
+  .bar-track { flex:1; height:6px; background:var(--bg); border:1px solid var(--border); overflow:hidden; }
+  .bar-fill { height:100%; transition:width 1s ease; }
+  .bar-fill.safe{background:var(--safe)} .bar-fill.danger{background:var(--danger)} .bar-fill.warn{background:var(--warn)}
+  .bar-label { font-family:'Share Tech Mono',monospace; font-size:11px; flex-shrink:0; }
+  .patterns-list { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+  .pattern-tag { padding:2px 6px; font-family:'Share Tech Mono',monospace; font-size:10px; background:rgba(255,51,102,.1); border:1px solid rgba(255,51,102,.3); color:var(--danger); }
+  .no-patterns { font-family:'Share Tech Mono',monospace; font-size:11px; color:var(--safe); }
+  .vt-link { display:inline-flex; align-items:center; gap:4px; color:var(--accent); text-decoration:none; font-family:'Share Tech Mono',monospace; font-size:11px; margin-top:4px; }
+  .scanning-anim { display:flex; align-items:center; gap:8px; padding:6px 0; font-family:'Share Tech Mono',monospace; font-size:12px; color:#00aaff; }
+  .dots span { animation:blink 1.2s infinite; }
+  .dots span:nth-child(2){animation-delay:.2s} .dots span:nth-child(3){animation-delay:.4s}
+  @keyframes blink{0%,80%,100%{opacity:.2}40%{opacity:1}}
+
+  /* HISTORY */
+  .history-toolbar { display:flex; gap:8px; margin-bottom:16px; align-items:center; }
+  .history-toolbar h2 { flex:1; font-size:15px; font-weight:700; letter-spacing:3px; text-transform:uppercase; color:#fff; }
+  .btn-danger-sm { background:transparent; border:1px solid var(--danger); color:var(--danger); padding:7px 12px; font-family:'Rajdhani',sans-serif; font-size:11px; font-weight:700; letter-spacing:2px; cursor:pointer; text-transform:uppercase; transition:all .2s; }
+  .btn-danger-sm:hover { background:var(--danger); color:#fff; }
+  .history-empty { text-align:center; padding:48px 16px; font-family:'Share Tech Mono',monospace; font-size:12px; color:var(--muted); letter-spacing:1px; }
+  .history-empty .empty-icon { font-size:40px; margin-bottom:12px; opacity:.3; display:block; }
+  .history-list { display:flex; flex-direction:column; gap:8px; }
+  .history-card { background:var(--panel); border:1px solid var(--border); padding:12px; transition:border-color .2s; }
+  .history-card:hover { border-color:var(--muted); }
+  .history-card-header { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .history-card-title { flex:1; font-size:13px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .history-card-meta { font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); display:flex; gap:10px; flex-wrap:wrap; }
+  .history-actions { display:flex; gap:6px; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
+  .btn-export { flex:1; background:transparent; border:1px solid var(--accent); color:var(--accent); padding:8px; font-family:'Rajdhani',sans-serif; font-size:12px; font-weight:700; letter-spacing:2px; cursor:pointer; text-transform:uppercase; transition:all .2s; }
+  .btn-export:hover { background:var(--accent); color:var(--bg); }
+  .btn-del { background:transparent; border:1px solid var(--border); color:var(--muted); padding:8px 12px; font-family:'Share Tech Mono',monospace; font-size:12px; cursor:pointer; transition:all .2s; }
+  .btn-del:hover { border-color:var(--danger); color:var(--danger); }
+
+  /* STATS */
+  .stats-row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:20px; }
+  .stat-box { background:var(--panel); border:1px solid var(--border); padding:12px 8px; text-align:center; }
+  .stat-num { font-family:'Share Tech Mono',monospace; font-size:22px; color:#fff; display:block; }
+  .stat-label { font-family:'Share Tech Mono',monospace; font-size:9px; color:var(--muted); letter-spacing:1px; margin-top:2px; display:block; }
+  .stat-box.danger .stat-num { color:var(--danger); }
+  .stat-box.warn   .stat-num { color:var(--warn); }
+  .stat-box.safe   .stat-num { color:var(--safe); }
+
+  /* STATUS BAR */
+  .statusbar { position:fixed; bottom:0; left:0; right:0; background:var(--panel); border-top:1px solid var(--border); padding:8px 16px; display:flex; justify-content:space-between; align-items:center; z-index:100; font-family:'Share Tech Mono',monospace; font-size:10px; color:var(--muted); }
+  .status-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); display:inline-block; margin-right:6px; animation:pulse-dot 2s infinite; }
+  @keyframes pulse-dot{0%,100%{opacity:1}50%{opacity:.3}}
+  .pb-footer { padding-bottom:50px; }
+
+  /* TOAST */
+  .toast { position:fixed; top:60px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid var(--accent); color:var(--accent); padding:9px 18px; font-family:'Share Tech Mono',monospace; font-size:12px; letter-spacing:1px; z-index:999; opacity:0; transition:opacity .3s; white-space:nowrap; }
+  .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+
+<div class="tab-bar">
+  <button class="tab-btn active" onclick="switchTab('scan',this)">◈ ESCANEAR</button>
+  <button class="tab-btn" onclick="switchTab('history',this)">⌛ HISTORIAL <span class="tab-count" id="histCount">0</span></button>
+</div>
+
+<!-- SCAN TAB -->
+<div class="tab-view active" id="tab-scan">
+<div class="container pb-footer">
+  <header>
+    <div class="logo">SX</div>
+    <div class="header-text">
+      <h1>ScanX</h1>
+      <span>▸ MALWARE DETECTOR v2.0</span>
+    </div>
+  </header>
+
+  <div class="api-section">
+    <div class="api-row">
+      <input type="password" class="api-input" id="apiKeyInput" placeholder="API Key de VirusTotal (virustotal.com)">
+      <button class="btn-sm" onclick="saveApiKey()">GUARDAR</button>
+    </div>
+    <div class="api-status" id="apiStatus"></div>
+  </div>
+
+  <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+    <input type="file" id="fileInput" multiple accept=".exe,.apk,.pdf,.docx,.js,.py,.sh,.bat,.ps1,.jar,.zip,.rar">
+    <span class="drop-icon">⬡</span>
+    <div class="drop-title">Seleccionar Archivo</div>
+    <div class="drop-sub">O arrastra aquí desde el gestor de archivos</div>
+    <div class="file-types">
+      <span class="tag">.exe</span><span class="tag">.apk</span>
+      <span class="tag">.pdf</span><span class="tag">.docx</span>
+      <span class="tag">.js</span><span class="tag">.py</span><span class="tag">.sh</span>
+    </div>
+  </div>
+
+  <div class="queue" id="queue"></div>
+
+  <button class="btn-scan" id="scanBtn" onclick="startScan()" disabled>
+    ◈ INICIAR ANÁLISIS
+    <div class="scan-progress" id="scanProgress" style="width:0%"></div>
+  </button>
+
+  <div class="results" id="results"></div>
+</div>
+</div>
+
+<!-- HISTORY TAB -->
+<div class="tab-view" id="tab-history">
+<div class="container pb-footer">
+  <div class="history-toolbar">
+    <h2>Historial</h2>
+    <button class="btn-danger-sm" onclick="clearHistory()">✕ BORRAR TODO</button>
+  </div>
+  <div class="stats-row">
+    <div class="stat-box safe">  <span class="stat-num" id="statTotal">0</span> <span class="stat-label">TOTALES</span></div>
+    <div class="stat-box danger"><span class="stat-num" id="statDanger">0</span><span class="stat-label">PELIGROSOS</span></div>
+    <div class="stat-box warn">  <span class="stat-num" id="statWarn">0</span>  <span class="stat-label">SOSPECHOSOS</span></div>
+  </div>
+  <div class="history-list" id="historyList"></div>
+</div>
+</div>
+
+<div class="statusbar">
+  <span><span class="status-dot"></span>SCANX READY</span>
+  <span id="statusRight">0 ARCHIVOS EN COLA</span>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ── STATE
+let apiKey = localStorage.getItem('vt_api_key') || '';
+let fileQueue = [];
+let scanHistory = [];
+try { scanHistory = JSON.parse(localStorage.getItem('scanx_history') || '[]'); } catch{}
+
+// ── INIT
+if (apiKey) {
+  document.getElementById('apiKeyInput').value = apiKey;
+  setApiStatus('✓ API Key cargada', 'ok');
+}
+renderHistoryTab();
+
+// ── TABS
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  btn.classList.add('active');
+  if (tab === 'history') renderHistoryTab();
+}
+
+// ── API KEY
+function setApiStatus(msg, cls) {
+  const el = document.getElementById('apiStatus');
+  el.textContent = msg; el.className = 'api-status ' + cls;
+}
+function saveApiKey() {
+  const val = document.getElementById('apiKeyInput').value.trim();
+  if (!val) { showToast('Ingresa una API Key'); return; }
+  apiKey = val;
+  localStorage.setItem('vt_api_key', val);
+  setApiStatus('✓ API Key guardada', 'ok');
+  showToast('API Key guardada ✓');
+}
+
+// ── FILE INPUT
+document.getElementById('fileInput').addEventListener('change', e => { addFiles(Array.from(e.target.files)); e.target.value=''; });
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('active'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('active'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('active'); addFiles(Array.from(e.dataTransfer.files)); });
+
+function addFiles(files) {
+  files.forEach(f => { if (!fileQueue.find(q=>q.name===f.name&&q.size===f.size)) fileQueue.push(f); });
+  renderQueue(); updateScanBtn();
+}
+function removeFile(idx) { fileQueue.splice(idx,1); renderQueue(); updateScanBtn(); }
+
+function getFileIcon(name) {
+  const m={exe:'⚙',apk:'📦',pdf:'📄',docx:'📝',js:'📜',py:'🐍',sh:'💻',bat:'⚡',ps1:'⚡',jar:'☕',zip:'🗜',rar:'🗜'};
+  return m[name.split('.').pop().toLowerCase()] || '📁';
+}
+function formatSize(b) { return b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':(b/1048576).toFixed(1)+' MB'; }
+
+function renderQueue() {
+  document.getElementById('statusRight').textContent = fileQueue.length + ' ARCHIVOS EN COLA';
+  const el = document.getElementById('queue');
+  if (!fileQueue.length) { el.innerHTML=''; return; }
+  el.innerHTML = fileQueue.map((f,i)=>`
+    <div class="queue-item">
+      <span class="queue-icon">${getFileIcon(f.name)}</span>
+      <div class="queue-info">
+        <div class="queue-name">${f.name}</div>
+        <div class="queue-meta">${formatSize(f.size)} · ${f.name.split('.').pop().toUpperCase()}</div>
+      </div>
+      <button class="queue-remove" onclick="removeFile(${i})">✕</button>
+    </div>`).join('');
+}
+function updateScanBtn() { document.getElementById('scanBtn').disabled = !fileQueue.length; }
+
+// ── HASH
+async function getHash(file) {
+  const buf = await file.arrayBuffer();
+  const hb  = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(hb)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+// ── STATIC ANALYSIS
+const PATTERNS = ['eval(','exec(','cmd.exe','powershell','CreateRemoteThread','VirtualAlloc','WinExec','URLDownloadToFile','ShellExecute','base64_decode','atob(','wget ','chmod +x','/etc/passwd','rm -rf'];
+async function staticAnalysis(file) {
+  try { const t = await file.slice(0,512*1024).text(); return PATTERNS.filter(p=>t.includes(p)); }
+  catch { return []; }
+}
+
+// ── VIRUSTOTAL
+async function vtScan(file, hash) {
+  if (!apiKey) return null;
+  try {
+    const r = await fetch(`https://www.virustotal.com/api/v3/files/${hash}`,{headers:{'x-apikey':apiKey}});
+    if (r.ok) return {source:'hash', data:await r.json()};
+  } catch {}
+  if (file.size > 32*1024*1024) return {source:'too_large'};
+  try {
+    const fd = new FormData(); fd.append('file',file);
+    const r = await fetch('https://www.virustotal.com/api/v3/files',{method:'POST',headers:{'x-apikey':apiKey},body:fd});
+    if (!r.ok) return {source:'upload_error'};
+    const d = await r.json();
+    return {source:'upload', data:d, id:d.data?.id};
+  } catch(e) { return {source:'error',message:e.message}; }
+}
+async function pollAnalysis(id) {
+  for (let i=0;i<10;i++) {
+    await new Promise(r=>setTimeout(r,5000));
+    try {
+      const r = await fetch(`https://www.virustotal.com/api/v3/analyses/${id}`,{headers:{'x-apikey':apiKey}});
+      if (r.ok) { const d=await r.json(); if(d.data?.attributes?.status==='completed') return d; }
+    } catch {}
+  }
+  return null;
+}
+function getStats(vt) { const a=vt?.data?.attributes; return a?.last_analysis_stats||a?.stats||null; }
+
+// ── SCAN
+async function startScan() {
+  if (!fileQueue.length) return;
+  const btn = document.getElementById('scanBtn');
+  btn.disabled = true;
+  btn.innerHTML = '⟳ ANALIZANDO... <div class="scan-progress" id="scanProgress" style="width:0%"></div>';
+  document.getElementById('results').innerHTML = '';
+  const files = [...fileQueue];
+  const sessionResults = [];
+
+  for (let i=0; i<files.length; i++) {
+    const file = files[i];
+    document.getElementById('scanProgress').style.width = Math.round(i/files.length*100)+'%';
+
+    const cardId = 'result_'+i;
+    const card = document.createElement('div');
+    card.className='result-card'; card.id=cardId;
+    card.innerHTML=`
+      <div class="result-header">
+        <span class="result-status-badge badge-scanning">ANALIZANDO</span>
+        <span class="result-filename">${file.name}</span>
+      </div>
+      <div class="result-body">
+        <div class="scanning-anim"><span>Calculando hash</span><span class="dots"><span>.</span><span>.</span><span>.</span></span></div>
+      </div>`;
+    document.getElementById('results').appendChild(card);
+    card.scrollIntoView({behavior:'smooth',block:'nearest'});
+
+    const hash = await getHash(file);
+    updateCardBody(cardId, hash, 'Análisis estático...');
+    const patterns = await staticAnalysis(file);
+
+    let vtStats = null;
+    if (apiKey) {
+      updateCardBody(cardId, hash, 'Consultando VirusTotal...');
+      const vtr = await vtScan(file, hash);
+      if (vtr?.source==='hash') { vtStats=getStats(vtr); }
+      else if (vtr?.source==='upload'&&vtr.id) {
+        updateCardBody(cardId, hash, 'Esperando análisis VT...');
+        const poll = await pollAnalysis(vtr.id);
+        if (poll) vtStats=getStats(poll);
+      }
+    }
+
+    let status='LIMPIO', badgeClass='badge-safe', riskLevel='safe';
+    if (vtStats) {
+      const mal=(vtStats.malicious||0)+(vtStats.suspicious||0);
+      const total=Object.values(vtStats).reduce((a,b)=>a+b,0);
+      if (mal>0) { status=`${mal}/${total} DETECCIONES`; badgeClass=mal>=3?'badge-danger':'badge-warn'; riskLevel=mal>=3?'danger':'warn'; }
+      else { status=`LIMPIO (0/${total})`; }
+    } else if (patterns.length>3) { status='SOSPECHOSO'; badgeClass='badge-warn'; riskLevel='warn'; }
+    else if (patterns.length>0&&!apiKey) { status='REVISAR'; badgeClass='badge-warn'; riskLevel='warn'; }
+    else if (!apiKey) { status='LOCAL ONLY'; badgeClass='badge-local'; }
+
+    document.getElementById(cardId).innerHTML = buildCardHTML(file.name, status, badgeClass, hash, patterns, vtStats);
+
+    sessionResults.push({
+      id: Date.now()+'_'+i,
+      timestamp: new Date().toISOString(),
+      filename: file.name,
+      filesize: file.size,
+      ext: file.name.split('.').pop().toUpperCase(),
+      hash, patterns, vtStats, status, riskLevel, badgeClass
+    });
+  }
+
+  scanHistory = [...sessionResults.reverse(), ...scanHistory].slice(0,200);
+  localStorage.setItem('scanx_history', JSON.stringify(scanHistory));
+  updateHistCount();
+
+  document.getElementById('scanProgress').style.width='100%';
+  setTimeout(()=>{
+    btn.disabled=false;
+    btn.innerHTML='◈ NUEVO ANÁLISIS <div class="scan-progress" id="scanProgress" style="width:0%"></div>';
+    fileQueue=[]; renderQueue(); updateScanBtn();
+    showToast(`${files.length} análisis guardados ✓`);
+  },500);
+}
+
+function updateCardBody(id, hash, scanning) {
+  const c=document.getElementById(id); if(!c) return;
+  c.querySelector('.result-body').innerHTML=`
+    <div class="scanning-anim"><span>${scanning}</span><span class="dots"><span>.</span><span>.</span><span>.</span></span></div>
+    <div class="result-row"><span class="result-label">SHA256</span><span class="result-value">${hash.substring(0,20)}...</span></div>`;
+}
+
+function buildCardHTML(name, status, badgeClass, hash, patterns, vtStats) {
+  let vtSec='';
+  if (vtStats) {
+    const mal=(vtStats.malicious||0)+(vtStats.suspicious||0);
+    const total=Object.values(vtStats).reduce((a,b)=>a+b,0);
+    const pct=total?Math.round(mal/total*100):0;
+    const bc=mal===0?'safe':mal<3?'warn':'danger';
+    vtSec=`
+      <div class="result-row"><span class="result-label">VIRUSTOTAL</span><span class="result-value">${mal}/${total} motores</span></div>
+      <div class="detection-bar">
+        <div class="bar-track"><div class="bar-fill ${bc}" style="width:${pct}%"></div></div>
+        <span class="bar-label" style="color:var(--${bc==='safe'?'safe':bc==='warn'?'warn':'danger'})">${pct}%</span>
+      </div>
+      <a class="vt-link" href="https://virustotal.com/gui/file/${hash}" target="_blank">→ Ver en VirusTotal</a>`;
+  } else if (!apiKey) {
+    vtSec=`<div class="result-row"><span class="result-label">VIRUSTOTAL</span><span class="result-value" style="color:var(--muted)">Sin API Key</span></div>`;
+  }
+  const patSec=patterns.length
+    ? `<div class="result-row" style="flex-direction:column;gap:6px">
+        <span class="result-label">PATRONES SOSPECHOSOS</span>
+        <div class="patterns-list">${patterns.map(p=>`<span class="pattern-tag">${p}</span>`).join('')}</div>
+       </div>`
+    : `<div class="result-row"><span class="result-label">PATRONES</span><span class="no-patterns">✓ Sin patrones sospechosos</span></div>`;
+  return `
+    <div class="result-header">
+      <span class="result-status-badge ${badgeClass}">${status}</span>
+      <span class="result-filename">${name}</span>
+    </div>
+    <div class="result-body">
+      <div class="result-row"><span class="result-label">SHA256</span><span class="result-value">${hash.substring(0,20)}...${hash.slice(-8)}</span></div>
+      ${vtSec}
+      ${patSec}
+    </div>`;
+}
+
+// ── HISTORY
+function updateHistCount() {
+  document.getElementById('histCount').textContent = scanHistory.length;
+}
+updateHistCount();
+
+function renderHistoryTab() {
+  updateHistCount();
+  document.getElementById('statTotal').textContent  = scanHistory.length;
+  document.getElementById('statDanger').textContent = scanHistory.filter(r=>r.riskLevel==='danger').length;
+  document.getElementById('statWarn').textContent   = scanHistory.filter(r=>r.riskLevel==='warn').length;
+  const el = document.getElementById('historyList');
+  if (!scanHistory.length) {
+    el.innerHTML=`<div class="history-empty"><span class="empty-icon">📭</span>Aún no hay análisis guardados.<br>Escanea archivos y aparecerán aquí.</div>`;
+    return;
+  }
+  el.innerHTML = scanHistory.map((r,idx)=>{
+    const d=new Date(r.timestamp);
+    const ds=d.toLocaleDateString('es',{day:'2-digit',month:'short',year:'numeric'});
+    const ts=d.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'});
+    return `
+    <div class="history-card">
+      <div class="history-card-header">
+        <span class="result-status-badge ${r.badgeClass}">${r.status}</span>
+        <span class="history-card-title">${r.filename}</span>
+      </div>
+      <div class="history-card-meta">
+        <span>📅 ${ds} ${ts}</span>
+        <span>💾 ${formatSize(r.filesize)}</span>
+        <span>🏷 ${r.ext}</span>
+        ${r.patterns.length?`<span style="color:var(--warn)">⚠ ${r.patterns.length} patrón(es)</span>`:''}
+      </div>
+      <div class="history-actions">
+        <button class="btn-export" onclick="exportPDF(${idx})">⬇ EXPORTAR PDF</button>
+        <button class="btn-del" onclick="deleteRecord(${idx})">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function deleteRecord(idx) {
+  scanHistory.splice(idx,1);
+  localStorage.setItem('scanx_history',JSON.stringify(scanHistory));
+  renderHistoryTab();
+  showToast('Registro eliminado');
+}
+function clearHistory() {
+  if (!confirm('¿Borrar todo el historial?')) return;
+  scanHistory=[];
+  localStorage.setItem('scanx_history','[]');
+  renderHistoryTab();
+  showToast('Historial borrado');
+}
+
+// ── PDF EXPORT
+function exportPDF(idx) {
+  const r = scanHistory[idx];
+  const {jsPDF} = window.jspdf;
+  const doc = new jsPDF({unit:'mm',format:'a4'});
+  const W=210, M=18;
+  let y=20;
+
+  const C={
+    bg:[10,10,15], panel:[15,15,26], accent:[0,220,140],
+    danger:[220,50,90], warn:[220,150,0], safe:[0,200,120],
+    muted:[80,90,110], white:[230,235,245], border:[30,30,55]
+  };
+  const riskColor = r.riskLevel==='danger'?C.danger:r.riskLevel==='warn'?C.warn:C.safe;
+
+  // Background + grid
+  doc.setFillColor(...C.bg); doc.rect(0,0,W,297,'F');
+  doc.setDrawColor(0,40,30); doc.setLineWidth(0.12);
+  for(let gx=0;gx<=W;gx+=10) doc.line(gx,0,gx,297);
+  for(let gy=0;gy<=297;gy+=10) doc.line(0,gy,W,gy);
+
+  // Header
+  doc.setFillColor(...C.panel); doc.rect(0,0,W,36,'F');
+  doc.setDrawColor(...C.accent); doc.setLineWidth(0.8); doc.line(0,36,W,36);
+  doc.setDrawColor(...C.accent); doc.setLineWidth(1); doc.rect(M,8,16,16);
+  doc.setTextColor(...C.accent); doc.setFontSize(10); doc.setFont('courier','bold');
+  doc.text('SX', M+5, 19);
+  doc.setTextColor(...C.white); doc.setFontSize(16); doc.text('SCANX', M+22, 17);
+  doc.setTextColor(...C.accent); doc.setFontSize(7); doc.setFont('courier','normal');
+  doc.text('MALWARE DETECTOR v2.0  |  REPORTE DE ANÁLISIS', M+22, 23);
+  doc.setTextColor(...C.muted); doc.setFontSize(7);
+  doc.text('GENERADO: '+new Date().toLocaleString('es'), W-M, 17, {align:'right'});
+  y=48;
+
+  // Status banner
+  doc.setFillColor(...riskColor.map(c=>Math.round(c*.15)));
+  doc.rect(M,y-6,W-M*2,14,'F');
+  doc.setDrawColor(...riskColor); doc.setLineWidth(0.5);
+  doc.rect(M,y-6,W-M*2,14,'S');
+  doc.setTextColor(...riskColor); doc.setFontSize(11); doc.setFont('courier','bold');
+  doc.text(r.status, W/2, y+2, {align:'center'});
+  y+=18;
+
+  function section(title) {
+    if(y>260){doc.addPage();doc.setFillColor(...C.bg);doc.rect(0,0,W,297,'F');y=20;}
+    doc.setFillColor(...C.panel); doc.rect(M,y-5,W-M*2,10,'F');
+    doc.setDrawColor(...C.border); doc.setLineWidth(0.3); doc.rect(M,y-5,W-M*2,10,'S');
+    doc.setTextColor(...C.accent); doc.setFontSize(7); doc.setFont('courier','bold');
+    doc.text('▸ '+title, M+4, y+1);
+    y+=12;
+  }
+  function row(label, value, vc) {
+    if(y>270){doc.addPage();doc.setFillColor(...C.bg);doc.rect(0,0,W,297,'F');y=20;}
+    doc.setTextColor(...C.muted); doc.setFontSize(7); doc.setFont('courier','normal');
+    doc.text(label, M+4, y);
+    doc.setTextColor(...(vc||C.white)); doc.setFont('courier','bold');
+    const lines=doc.splitTextToSize(String(value), W-M*2-55);
+    doc.text(lines, M+55, y);
+    y+=6*lines.length;
+  }
+
+  section('INFORMACIÓN DEL ARCHIVO');
+  row('NOMBRE',    r.filename);
+  row('TAMAÑO',    formatSize(r.filesize));
+  row('EXTENSIÓN', r.ext);
+  row('FECHA',     new Date(r.timestamp).toLocaleString('es'));
+  y+=4;
+
+  section('HASHES CRIPTOGRÁFICOS');
+  row('SHA-256 (1/2)', r.hash.substring(0, Math.floor(r.hash.length/2)));
+  row('SHA-256 (2/2)', r.hash.substring(Math.floor(r.hash.length/2)));
+  y+=4;
+
+  section('ANÁLISIS VIRUSTOTAL');
+  if (r.vtStats) {
+    const mal=(r.vtStats.malicious||0)+(r.vtStats.suspicious||0);
+    const total=Object.values(r.vtStats).reduce((a,b)=>a+b,0);
+    const pct=total?Math.round(mal/total*100):0;
+    row('DETECCIONES', `${mal} / ${total} motores (${pct}%)`, mal>0?C.danger:C.safe);
+    row('MALICIOSOS',  String(r.vtStats.malicious||0),  (r.vtStats.malicious||0)>0?C.danger:C.safe);
+    row('SOSPECHOSOS', String(r.vtStats.suspicious||0), (r.vtStats.suspicious||0)>0?C.warn:C.safe);
+    row('INOFENSIVOS',  String(r.vtStats.undetected||0), C.safe);
+    // bar
+    const bx=M+55,by=y-2,bw=W-M*2-59,bh=4;
+    doc.setFillColor(...C.border); doc.rect(bx,by,bw,bh,'F');
+    doc.setFillColor(...(mal===0?C.safe:mal<3?C.warn:C.danger));
+    doc.rect(bx,by,bw*Math.min(pct/100,1),bh,'F');
+    y+=8;
+    row('VT URL', `virustotal.com/gui/file/${r.hash.substring(0,16)}...`, C.accent);
+  } else {
+    row('ESTADO', 'No analizado (sin API Key)', C.muted);
+  }
+  y+=4;
+
+  section('ANÁLISIS ESTÁTICO DE PATRONES');
+  if (r.patterns.length) { r.patterns.forEach(p=>row('PATRÓN', p, C.danger)); }
+  else { row('RESULTADO', 'Sin patrones sospechosos detectados', C.safe); }
+  y+=4;
+
+  section('VEREDICTO FINAL');
+  row('NIVEL DE RIESGO', r.riskLevel.toUpperCase(), riskColor);
+  const rec = r.riskLevel==='danger'
+    ? 'ELIMINAR INMEDIATAMENTE. No ejecutar ni abrir este archivo.'
+    : r.riskLevel==='warn'
+    ? 'Proceder con precaución. Verificar origen y escanear con antivirus actualizado.'
+    : 'Archivo aparentemente seguro. Mantener precaución general.';
+  row('RECOMENDACIÓN', rec, C.white);
+
+  // Footer
+  doc.setFillColor(...C.panel); doc.rect(0,285,W,12,'F');
+  doc.setDrawColor(...C.border); doc.setLineWidth(0.3); doc.line(0,285,W,285);
+  doc.setTextColor(...C.muted); doc.setFontSize(6); doc.setFont('courier','normal');
+  doc.text('ScanX Malware Detector  |  Reporte informativo — no reemplaza un análisis profesional de ciberseguridad.', W/2, 291, {align:'center'});
+
+  const safeName = r.filename.replace(/[^a-zA-Z0-9._-]/g,'_');
+  doc.save(`ScanX_${safeName}_${Date.now()}.pdf`);
+  showToast('PDF exportado ✓');
+}
+
+// ── TOAST
+function showToast(msg) {
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+</script>
+</body>
+</html>
